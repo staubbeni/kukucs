@@ -32,6 +32,7 @@ main{display:grid;grid-template-columns:repeat(auto-fill,minmax(108px,1fr));gap:
 .tile.on img{transform:scale(.9)}
 #empty{grid-column:1/-1;text-align:center;color:var(--mute);padding:64px 16px}
 footer{color:var(--mute);font-size:12px;text-align:center;padding:8px 16px 96px}
+footer label{text-decoration:underline;cursor:pointer;line-height:3}
 #selbar{position:fixed;left:0;right:0;bottom:0;display:flex;gap:8px;align-items:center;padding:12px 16px calc(12px + env(safe-area-inset-bottom));
   background:color-mix(in srgb,var(--bg) 92%,transparent);backdrop-filter:blur(10px);border-top:1px solid var(--card)}
 #selbar span{flex:1;font-size:14px}
@@ -56,7 +57,9 @@ dialog::backdrop{background:#000}
   <button id=selbtn hidden>Select</button>
 </header>
 <main id=grid></main>
-<footer>If downloads don't start, open <b>http://192.168.4.1</b> in your browser instead of this popup.</footer>
+<footer>If downloads don't start, open <b>http://192.168.4.1</b> in your browser instead of this popup.<br>
+  <span id=secret hidden><label>Firmware update…<input id=fw type=file accept=".bin" hidden></label> ·
+  <label id=pass>Wi-Fi password…</label></span></footer>
 <div id=selbar hidden><span id=selcount>0 selected</span>
   <button id=selall>All</button><button id=selsave disabled>Save</button>
   <button id=seldel class=bad disabled>Delete</button><button id=selcancel>Done</button></div>
@@ -83,9 +86,12 @@ const post = (url, data) => fetch(url, {method: 'POST', body: new URLSearchParam
 post('/api/time', {t: Math.floor(Date.now() / 1000), tz: -new Date().getTimezoneOffset()});
 
 let sig = '';
+// newest first by name (plain order puts a _2 above its first shot); numbered photos (no clock) end up at the bottom
+const newestFirst = fs => fs.sort((a, b) => a.n < b.n ? 1 : -1);
 async function load(d) {
   d = d || await (await fetch('/api/list')).json();
-  files = d.files.sort((a, b) => b.n.localeCompare(a.n));   // newest first
+  if (d.confirmed) toast('Update confirmed: the new firmware is kept.');
+  files = newestFirst(d.files);
   sig = files.map(f => f.n).join() + d.sd;
   for (const n of [...sel]) if (!files.some(f => f.n == n)) sel.delete(n);
   $('#info').textContent = `${files.length} photo${files.length == 1 ? '' : 's'} · ${kb(d.free)} free`;
@@ -176,12 +182,47 @@ $('#shoot').onclick = async () => {
   $('#shootlbl').textContent = 'Take photo';
 };
 
+// --- firmware update: upload a .bin, the camera restarts into it; hidden until the title is tapped 5 times in a row
+let taps = 0, tapTimer;
+$('h1').onclick = () => {
+  clearTimeout(tapTimer);
+  tapTimer = setTimeout(() => taps = 0, 1500);
+  if (++taps == 5) {
+    $('#secret').hidden = false;
+    $('#secret').scrollIntoView();
+    toast('Settings unlocked. In the sign-in popup they may not work: open 192.168.4.1 in the browser.');
+  }
+};
+$('#fw').onchange = async e => {
+  const f = e.target.files[0];
+  e.target.value = '';
+  if (!f || !confirm(`Install ${f.name}? Keep the camera on. If the gallery doesn't load again within 2 minutes, it goes back to the old firmware.`)) return;
+  toast('Updating…');
+  const b = new FormData();
+  b.append('fw', f);
+  const r = await fetch('/update', {method: 'POST', body: b}).catch(() => null);
+  toast(r && r.ok ? 'Updated. The camera restarts with the hotspot on: stay connected, this page confirms it.' : 'Update failed: ' + (r ? await r.text() : 'no answer'));
+};
+
+$('#pass').onclick = async () => {
+  const p = prompt('New Wi-Fi password (8 to 63 characters)');
+  if (p == null) return;
+  if (prompt('Type it again') !== p) return toast('The two did not match, nothing changed');
+  const r = await post('/api/pass', {p});
+  toast(r.ok ? 'Saved. It applies from the next hotspot start.' : 'Not saved: ' + await r.text());
+};
+
 // --- full-screen viewer
 function show(i) {
   if (i < 0 || i >= files.length) return;
   cur = i;
   const n = files[i].n;
-  $('#big').src = '/f?n=' + n;
+  // the cached thumbnail at once (never the previous photo), then the full photo as soon as it has loaded
+  const big = $('#big'), full = new Image();
+  big.onerror = () => big.removeAttribute('src');   // older photos have no thumbnail
+  big.src = '/t?n=' + n;
+  full.onload = () => { if (cur === i) big.src = full.src; };
+  full.src = '/f?n=' + n;
   $('#name').textContent = `${n} · ${kb(files[i].s)}`;
   $('#dl').href = '/f?n=' + n + '&dl=1';
   $('#dl').setAttribute('download', n);
@@ -213,7 +254,7 @@ setInterval(async () => {
   if (document.hidden || $('#view').open) return;
   try {
     const d = await (await fetch('/api/list')).json();
-    if (d.files.map(f => f.n).sort((a, b) => b.localeCompare(a)).join() + d.sd != sig) load(d);
+    if (d.confirmed || newestFirst(d.files).map(f => f.n).join() + d.sd != sig) load(d);
   } catch (e) {}
 }, 5000);
 </script>

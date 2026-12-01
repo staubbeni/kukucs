@@ -29,11 +29,23 @@ It sleeps all the time, wakes for one click, and serves its photos from its own 
   Measured: held like it sits in case v5 (USB-C pointing down, lens away from you), pictures come out upright and
   landscape with no turn at all (`EXIF_ORIENTATION 1`, `SENSOR_ROTATE_180 false`, the default). Host test for
   the tag code: `test/exif_selftest.cpp`.
-- **Long press (2 s)**: starts hotspot `kukucs` / password `kukucs123` (**change it** in `src/main.cpp` before you
-  carry the camera around). The gallery pops up on the phone, or open http://192.168.4.1.
+- **Long press (2 s)**: starts hotspot `kukucs` / password `kukucs123` (**change it** before you carry the camera
+  around, see below). The gallery pops up on the phone, or open http://192.168.4.1.
   If downloads don't start in the popup, open the address in the normal browser.
 - In hotspot mode: a **short press** (or **Take photo** on the page) still takes a photo; a **long press** ends it.
   It also ends by itself after 2 min with no phone connected, or 5 min without page loads.
+- **Button held over 30 s** (pressed in a pocket): no hotspot; the camera sleeps and checks once a minute whether the
+  button is free again, instead of staying awake on the battery.
+- **Hidden settings**: tap the **kukucs** title 5 times in a row; two links show up at the bottom of the gallery
+  (use the phone's normal browser, the popup may not allow picking a file):
+  - **Firmware update…**: pick a `firmware.bin` (from `.pio/build/xiao/`). The camera checks it and restarts into
+    it **on trial**, with the hotspot on: stay connected, and once the gallery loads it shows "Update confirmed" and
+    keeps it. If the gallery doesn't load (no phone for 2 min, a long press, or a crash), it goes back to the previous
+    firmware by itself. A broken or interrupted upload keeps the old firmware too.
+  - **Wi-Fi password…**: 8 to 63 plain characters, typed twice; used from the next hotspot start, kept in NVS
+    (survives power loss and updates). Forgot it? Hold the button **15 s** (the LED flashes once), let go and press
+    again within 3 s: five flashes, the password is back to `kukucs123` and the hotspot starts.
+  Anyone who knows the hotspot password can do both.
 - **USB drive**: plug into a PC, then short press → the SD card shows up as a drive (no card: takes a photo instead).
   Eject or unplug → sleep.
 - **LED** (inside the case, seen through the USB-C slot): short flash every 2 s = hotspot on; one longer flash = photo saved.
@@ -66,6 +78,7 @@ pio run -t upload
 While the board is awake (hotspot, USB drive, or the `test` build), this flashes with no buttons: PlatformIO resets it
 through the USB serial port (1200-baud trick). While it sleeps, start the hotspot first (long press), or hold
 **BOOT**, tap **RESET** (only reachable with the SD card out), release BOOT, upload, press RESET.
+Once a firmware with the update link is on it, updates need no cable: see **Hidden settings** above.
 
 USB runs on TinyUSB, so the board shows up as Seeed `2886:0056` (and as Espressif `303a:1001` while in flash mode).
 On Linux both need a udev rule, e.g. in `/etc/udev/rules.d/99-esp32.rules`:
@@ -79,11 +92,12 @@ SSID, password, resolution, timings are `#define`s at the top of `src/main.cpp`;
 ## Case
 **Newest, not printed yet: `case/v7/`** (73.2 × 31.8 × 20.1 mm). For the AKYGA LP852040 / HESTORE AKY0661 protected LiPo
 pouch (datasheet max 42.5 × 21 × 9 mm with its protection board, wires from one short end). The pouch stands on its long
-edge against the front wall, wire end towards the board. Thin stops behind its left, bottom and top edges leave 0.5 mm
-behind it (no squeeze, room to swell); a ~1 mm double-sided foam tape between its big face and the front wall takes up
+edge against the front wall, wire end towards the board. It slides in straight from the back; two fins on the lid sit behind
+its bottom and left edges with 0.5 mm to spare (no squeeze, room to swell); a ~1 mm double-sided foam tape between its big face and the front wall takes up
 the rest (the datasheet asks for the cell to be fixed and not to move). The case is taller than v5 so the button
-drawer clears the cell. Square 7 × 7 mm shutter cap. The drawer ledges stop 3.5 mm before its open back end (the switch wires drop out
-there), and a 0.6 mm stop bump on each rail behind the seated button PCB keeps it from sliding out (push it past them).
+drawer clears the cell. Square 7 × 7 mm shutter cap. The button PCB slides into the drawer freely; two small corner stops at
+the front hold it, the middle of the front end is open top to bottom (the switch wires drop out there), and a tab on
+the lid keeps it from sliding back out.
 Larger lid engraving (11 mm). The antenna coax leaves the plug
 to the right, runs down the 3 mm gap right of the board and back left across the board's back at mid height
 (z 9.3–12.3, shared with the battery wires) to the strip on the lid; the lid ribs sit above that corridor.

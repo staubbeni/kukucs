@@ -66,8 +66,7 @@ bat_h = 21.0      # standing on its long edge (z)
 bat_t = 9.0       # front to back (y); its big face rests on the front wall
 bat_wire_end = 4.5   # room at the right end (wire end, towards the board) for the wires to bend
 bat_gap = 0.5     # gap between the cell's back face and its stops (swelling); a thin foam tape on the front wall takes up the rest
-bat_stop_t = 1.8  # stop thickness front to back (3 lines)
-bat_stop_reach = 1.2   # how far the stops reach over the cell's edges (short: in print this is a flat overhang)
+bat_stop_reach = 1.6   # how far the lid's stop fins reach over the cell's edges (they end 0.2 short of the antenna strip)
 
 # --- shutter button: 10x10 PCB slides into rails under the top wall from the back (switch up),
 #     a tab on the lid stops it sliding out; printed plunger cap through the top wall
@@ -84,8 +83,7 @@ ledge = 1.2       # how far the ledges reach in from the rails
 ledge_h = 1.8     # ledge thickness
 dr_tol = 0.45     # clearance per side for the button PCB (0.3 was too tight in print)
 dr_zplay = 0.2    # vertical slack for the button stack
-snap = 0.6        # stop bump on each rail behind the button PCB (one line wide): the PCB is pushed past it (0.15 interference per side)
-wire_slot = 3.5   # the ledges stop this far before the drawer's back end: the switch wires drop out there
+corner_stop = 1.8 # the front stops reach this far in from each rail: the middle of the drawer's front end stays open
 btn_cx = 26.0     # shutter button position along the top (x)
 
 # --- keychain tunnel: straight hole through the top-left corner, top face -> left face
@@ -124,8 +122,9 @@ label_font = "/usr/share/fonts/liberation-sans-fonts/LiberationSans-Bold.ttf"  #
 pad_h = 0.3                      # floor pads under the board's USB-end edge lift it off the floor
 raise_ = usb_out + 0.2           # the board goes in from the back raised by this, then drops so USB-C seats in its slot
 div_t = 1.2                      # wall between the battery and the board
+stop_y = 13.5                    # side stops reach back to the XIAO PCB edges (y 12.4..14.0)
 div_y = 12.0                     # ...front part only; the back stays open for wires
-stop_y = 13.5                    # side stops reach back to the XIAO PCB edges (y 12.7..13.9)
+div_stop_z = (9.0, 15.5)         # ...except this band, which reaches back to the XIAO PCB's left edge and holds it
 right_gap = 3.0                  # room right of the board for the antenna cable and button wires
 
 lw = tol + bat_l + bat_wire_end   # left half (battery) width
@@ -209,23 +208,14 @@ for sx in (-1, 1):
     body = body.union(box(min(wall_x, wall_x + sx * rail_t), 0, pcb_z0 - ledge_h,
                           max(wall_x, wall_x + sx * rail_t), dr_y1, ih))
     body = body.union(box(min(wall_x, wall_x - sx * ledge), 0, pcb_z0 - ledge_h,
-                          max(wall_x, wall_x - sx * ledge), dr_y1 - wire_slot, pcb_z0))   # open at the back end for the wires
-body = body.union(box(dr_x - p0, 0, pcb_z0 - ledge_h, dr_x + p0, dr_y0, ih))
-# stop bumps on the rails' inner faces just behind the seated PCB: square face towards the PCB, ramp towards the open back
-for sx in (-1, 1):
-    wall_x = dr_x + sx * p0
-    y0 = dr_y0 + btn_pcb + 0.05
-    pts = [(wall_x + sx * 0.01, y0), (wall_x - sx * snap, y0), (wall_x - sx * snap, y0 + 0.3), (wall_x + sx * 0.01, dr_y1)]
-    body = body.union(cq.Workplane("XY").workplane(offset=pcb_z0 - 0.3).polyline(pts).close().extrude(btn_t + 0.6))
+                          max(wall_x, wall_x - sx * ledge), dr_y1, pcb_z0))
+    # front stop at this corner only: the middle of the front end is open top to bottom, the switch wires drop out there
+    body = body.union(box(min(wall_x, wall_x - sx * corner_stop), 0, pcb_z0 - ledge_h,
+                          max(wall_x, wall_x - sx * corner_stop), dr_y0, ih))
 
-# no cradle: the pouch lies against the front wall; thin stops behind its edges keep it from tipping back (open frame, no squeeze)
+# no cradle: the pouch slides in from the back against the front wall; its stops are on the lid (in the body they would
+# block the way in)
 yb = tol + bat_t + bat_gap
-body = body.union(box(0, yb, 2.0, bat_stop_reach, yb + bat_stop_t, bat_top - 3.0))                       # left wall
-body = body.union(box(3.0, yb, -0.1, tol + bat_l - 4.0, yb + bat_stop_t, bat_stop_reach))                # floor
-for sx in (-1, 1):                                                                                       # under the drawer rails
-    wall_x = dr_x + sx * p0
-    body = body.union(box(min(wall_x, wall_x + sx * rail_t), yb, pcb_z0 - ledge_h - bat_stop_reach,
-                          max(wall_x, wall_x + sx * rail_t), yb + bat_stop_t, pcb_z0 - ledge_h + 0.01))
 
 # pin guide tube behind the BOOT hole
 body = body.union(cyl(pin_tube_od / 2, pin_tube_len, (boot_x, 0, boot_z), (0, 1, 0)))
@@ -240,8 +230,8 @@ for sx in (-1, 1):
 for px in (Xb + 1.5, xr - 3.5):
     body = body.union(box(px, -0.1, 17.0, px + 2.0, stack_front - fit, 20.5))
 # side stops at the XIAO PCB edges (below the antenna cable)
+body = body.union(box(lw, div_y - 0.1, div_stop_z[0], lw + div_t, stop_y, div_stop_z[1]))   # left: the divider itself
 for z0 in (9.0, 13.0):
-    body = body.union(box(lw, 0, z0, Xb - fit, stop_y, z0 + 2.5))
     body = body.union(box(xr + fit, 0, z0, iw + 0.1, stop_y, z0 + 2.5))
 
 # top side stops: the sensor board's edges sit further in than the XIAO's, and end in front of the antenna cable
@@ -295,6 +285,11 @@ if snap_r > 0:
 # the battery pads), above the D1/GND pins and below the antenna cable
 for rx in (Xb + 1.5, xr - 6.5):   # above the wire corridor, and left of the coax coming down the right side
     lid = lid.union(box(rx, stack_d + 0.1, wire_z[1] + 0.7, rx + 2.0, id, 17.0))
+# battery stops: fins behind the pouch's bottom and left edges, clear of the antenna strip (open frame, no squeeze)
+lid = lid.union(box(3.0, yb, tol, tol + bat_l - 4.0, id, tol + bat_stop_reach))
+lid = lid.union(box(tol, yb, 2.5, tol + bat_stop_reach, id, bat_top - 3.0))
+# tab behind the button PCB: it slides in freely and the lid keeps it from sliding back (above the antenna strip)
+lid = lid.union(box(dr_x - 3.0, dr_y0 + btn_pcb + 0.2, ant_z0 + ant_h + 0.2, dr_x + 3.0, id, pcb_z0 + btn_t))
 # tab above the board's top edge: stops the board lifting out of its USB-C slot (it is only raised during assembly)
 lid = lid.union(box(xr - 2.2, 9.0, board_top_z + 0.1, xr, id, ih - 0.1))   # the coax leaves the u.FL rightwards, below it
 # second tab at the left, otherwise that side can lift

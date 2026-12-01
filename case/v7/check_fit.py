@@ -77,9 +77,7 @@ for dz in (m.raise_, m.raise_ * 0.66, m.raise_ * 0.33, 0.1):
         bad += 1
         print(f"board drop blocked at height {dz:.2f}: {sum(v for _, v in hit):.3f} mm3")
 for dy in (1, 2, 4, 6):
-    narrow = cq.Solid.makeBox(m.btn_pcb - 2 * (m.snap - m.dr_tol) - 0.02, m.btn_pcb, m.btn_t,   # as squeezed past the stop bumps
-                              V(m.dr_x - m.btn_pcb / 2 + (m.snap - m.dr_tol) + 0.01, m.dr_y0, m.pcb_z0))
-    v = overlap(body, narrow.translate(V(0, dy, 0)))
+    v = overlap(body, btn_pcb.translate(V(0, dy, 0)))
     if v > 1e-3: print(f"button PCB drawer path blocked at {dy} mm: {v:.3f} mm3"); bad += 1
 
 # retention: a board pushed this far must run into the case or the lid (v5 passed every test above and was still loose)
@@ -103,8 +101,11 @@ for dx in (-0.5, 0.5):   # the USB-C slot holds only the bottom: the top must no
     print(f"top of the board pushed {dx:+.1f} mm sideways: {'held' if held else 'LOOSE'}"); bad += not held
 
 # battery: free in its 0.5 mm gap, but can't tip back
+for dy in (2, 5, 8, 11):   # it slides in straight from the back with the lid off
+    v = overlap(body, bat.translate(V(0, dy, 0)))
+    if v > 1e-3: print(f"battery insert path blocked {dy} mm out: {v:.3f} mm3"); bad += 1
 for dy, want in ((0.4, False), (0.7, True)):
-    v = overlap(body, bat.translate(V(0, dy, 0))) > 1e-3
+    v = overlap(lid, bat.translate(V(0, dy, 0))) > 1e-3
     print(f"battery pushed back {dy} mm: {'held' if v else 'free'}"); bad += v != want
 # vertical: a USB-C plug pushes the board up, pulling it out pushes it down; both must stop within 0.2 mm
 for what, dz, part in (("up", 0.2, lid), ("down", -0.1, body)):
@@ -124,7 +125,7 @@ for what, move in (("sideways -", (-0.15, 0, 0)), ("sideways +", (0.15, 0, 0)), 
 for dx in (-0.15, 0.15):
     v = overlap(body, cam.translate(V(dx, 0, 0)))
     print(f"play, camera {dx:+.2f} mm: {'free' if v < 1e-3 else 'TIGHT'}"); bad += v >= 1e-3
-held = overlap(body, btn_pcb.translate(V(0, 0.5, 0))) > 1e-3
+held = overlap(lid, btn_pcb.translate(V(0, 0.5, 0))) > 1e-3
 print(f"button PCB pushed back 0.5 mm: {'held' if held else 'LOOSE'}"); bad += not held
 
 # wire routes (must stay free of body and lid); the parts of a route inside the board are not tested
@@ -135,8 +136,8 @@ routes = {
     # antenna coax: out of the gap between the boards past the board's right edge, then back to the lid
     "antenna cable": cq.Solid.makeBox(m.iw - 1.6 - (Xr + 0.1), Y2 - 10.0, 3.0, V(Xr + 0.1, 10.0, 18.0)),
     # switch wires leaving the top of the button PCB towards the back, under the cap flange
-    "switch wires down through the drawer's open end": cq.Solid.makeBox(6.0, m.wire_slot - 0.4, m.ledge_h + 1.0,
-        V(m.dr_x - 3, m.dr_y1 - m.wire_slot + 0.2, m.pcb_z0 - m.ledge_h - 1.0)),
+    "switch wires down the drawer's open front": cq.Solid.makeBox(6.0, m.dr_y0 - 0.5, m.ih - 0.1 - (m.pcb_z0 - m.ledge_h - 1.0),
+        V(m.dr_x - 3, 0.3, m.pcb_z0 - m.ledge_h - 1.0)),
     "switch wires": cq.Solid.makeBox(6.0, m.id - 0.2 - (m.dr_y1 - 3), 1.0, V(m.dr_x - 3, m.dr_y1 - 3, m.pcb_z0 + m.btn_t + 0.05)),
     # button wires: over the top of the button PCB (above its lid tab, past the drawer rails), across the back of the
     # board under the board-top tab, then down both board edges to D1 / GND

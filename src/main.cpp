@@ -10,6 +10,8 @@
 #include <Preferences.h>
 #include <sys/time.h>
 #include "esp_camera.h"
+#include "esp_ota_ops.h"
+#include "img_converters.h"
 #include "driver/rtc_io.h"
 #include "esp_rom_crc.h"
 #include "exif.h"
@@ -17,6 +19,7 @@
 #include "zipstream.h"
 
 #include <SD.h>
+#include <Update.h>
 #include <LittleFS.h>
 
 bool onSD = false;  // checked on every wake
@@ -32,10 +35,14 @@ USBMSC msc;  // global, so its interface is registered before USB starts at boot
 #endif
 
 #define AP_SSID "kukucs"
-#define AP_PASS "kukucs123"  // min 8 chars
+#define AP_PASS "kukucs123"  // default; change it in the gallery (tap the title 5 times)
 const gpio_num_t BTN = GPIO_NUM_2;  // D1, button to GND
 const int LED = 21;  // orange user LED, on when LOW. Also the SD card's chip-select: only flash it while the card is idle
 const uint32_t LONG_MS = 2000;
+const uint32_t RESET_MS = 15000;    // hold this long, let go, press again within CONFIRM_MS: default Wi-Fi password
+const uint32_t CONFIRM_MS = 3000;
+const uint32_t STUCK_MS = 30000;    // held longer (pressed in a pocket): sleep and check again every minute
+const uint64_t STUCK_CHECK_US = 60ULL * 1000000;
 const uint32_t IDLE_MS = 5 * 60 * 1000;      // hotspot: no page loads for this long -> sleep
 const uint32_t NOBODY_MS = 2 * 60 * 1000;    // hotspot: no phone connected for this long -> sleep (forgotten)
 const uint32_t USB_WAIT_MS = 900;   // how long a PC gets to set up the USB device after wake
@@ -53,6 +60,14 @@ WebServer srv(80);
 DNSServer dns;
 uint32_t lastReq, lastPhone;
 enum Mode { SLEEPING, HOTSPOT, USBDRIVE } mode = SLEEPING;
+bool trial = false;  // first boot after a gallery update: kept only once the gallery has loaded with it
+
+// Arduino would mark every new firmware good at boot; we do it ourselves once the gallery works (see trial)
+extern "C" bool verifyRollbackLater() { return true; }
+bool onTrial() {
+  esp_ota_img_states_t st;
+  return esp_ota_get_state_partition(esp_ota_get_running_partition(), &st) == ESP_OK && st == ESP_OTA_IMG_PENDING_VERIFY;
+}
 
 #ifdef FAKE_BTN
 // test build: serial 's'/'l' act as short/long press ('d' = USB drive). No restarts: they drop USB.
@@ -82,9 +97,16 @@ void cameraOff() {
   esp_camera_deinit();
 }
 
-void sleepNow() {
+void sleepNow(uint32_t stuckMs = STUCK_MS) {
+  if (trial) {  // the new firmware never got the gallery to load: boot the previous one instead
+    Serial.println("update not confirmed: back to the previous firmware");
+    Serial.flush();
+    esp_ota_mark_app_invalid_rollback_and_reboot();
+  }
   Serial.println("sleep");
-  while (pressed()) delay(10);  // else we wake right away
+  uint32_t t = millis();
+  while (pressed() && millis() - t < stuckMs) delay(10);  // else we wake right away
+  bool stuck = pressed();
   delay(50);                    // debounce release
   cameraOff();
   dns.stop();
@@ -102,10 +124,15 @@ void sleepNow() {
   Serial.println("fake sleep: send s = short press, l = long press, d = USB drive");
   return;  // stay awake; loop() waits for the next fake press
 #endif
+  if (stuck) {  // the button would wake us at once: wake on a timer and look again
+    Serial.println("button stuck: checking again in a minute");
+    esp_sleep_enable_timer_wakeup(STUCK_CHECK_US);
+  } else {
+    rtc_gpio_pullup_en(BTN);
+    rtc_gpio_pulldown_dis(BTN);
+    esp_sleep_enable_ext0_wakeup(BTN, 0);
+  }
   Serial.flush();
-  rtc_gpio_pullup_en(BTN);
-  rtc_gpio_pulldown_dis(BTN);
-  esp_sleep_enable_ext0_wakeup(BTN, 0);
   esp_deep_sleep_start();
 }
 
@@ -177,6 +204,23 @@ bool saveFile(const String &path, const uint8_t *buf, size_t len) {
   return false;
 }
 
+// decode the JPEG at 1/8 (UXGA) or 1/4 (SVGA) straight to 200x150 and re-encode it
+void saveThumb(const String &name, camera_fb_t *fb) {
+  bool big = fb->width >= 1600;
+  uint16_t w = fb->width / (big ? 8 : 4), h = fb->height / (big ? 8 : 4);
+  uint8_t *rgb = (uint8_t *)ps_malloc(w * h * 2), *jpg = nullptr;
+  size_t len = 0;
+  bool ok = rgb && jpg2rgb565(fb->buf, fb->len, rgb, big ? JPG_SCALE_8X : JPG_SCALE_4X);
+  for (size_t i = 0; ok && i < (size_t)w * h * 2; i += 2) {  // the decoder writes little-endian, the encoder reads big-endian
+    uint8_t t = rgb[i]; rgb[i] = rgb[i + 1]; rgb[i + 1] = t;
+  }
+  ok = ok && fmt2jpg(rgb, w * h * 2, w, h, PIXFORMAT_RGB565, 80, &jpg, &len) && saveFile(String(THUMBS) + name, jpg, len);
+  free(rgb);
+  free(jpg);
+  if (ok) Serial.printf("thumb %ux%u, %u bytes\n", w, h, (unsigned)len);
+  else Serial.println("thumb failed");
+}
+
 // returns the saved photo's path, or "" if it failed
 String takePhoto() {
   // first frames come out dark/green while auto-exposure settles
@@ -186,17 +230,10 @@ String takePhoto() {
   String name = newName();
   bool ok = saveFile(name, fb->buf, fb->len);
   if (ok) Serial.printf("saved %s (%u bytes) on %s\n", name.c_str(), (unsigned)fb->len, onSD ? "SD card" : "internal flash");
+  // tiny thumbnail for the gallery grid, scaled down from this same frame (a second capture had other colours)
+  if (ok) saveThumb(name, fb);
   esp_camera_fb_return(fb);
-  if (!ok) return "";
-
-  // tiny thumbnail, so the gallery grid doesn't make the phone load every full photo
-  sensor_t *s = esp_camera_sensor_get();
-  s->set_framesize(s, FRAMESIZE_QQVGA);
-  for (int i = 0; i < 2; i++) esp_camera_fb_return(esp_camera_fb_get());  // frames still at the old size
-  fb = esp_camera_fb_get();
-  if (fb && saveFile(String(THUMBS) + name, fb->buf, fb->len)) Serial.printf("thumb %u bytes\n", (unsigned)fb->len);
-  if (fb) esp_camera_fb_return(fb);
-  return name;
+  return ok ? name : "";
 }
 
 // --- web gallery
@@ -209,8 +246,15 @@ bool okName(const String &n) {
 }
 
 void sendList() {
-  char head[48];
-  snprintf(head, sizeof head, "{\"sd\":%s,\"free\":%llu,\"files\":[", onSD ? "true" : "false", (unsigned long long)freeBytes());
+  bool confirmed = trial;  // the gallery loaded with the new firmware: keep it
+  if (trial) {
+    esp_ota_mark_app_valid_cancel_rollback();
+    trial = false;
+    Serial.println("update confirmed");
+  }
+  char head[72];
+  snprintf(head, sizeof head, "{\"sd\":%s,\"free\":%llu,%s\"files\":[", onSD ? "true" : "false",
+           (unsigned long long)freeBytes(), confirmed ? "\"confirmed\":true," : "");
   srv.setContentLength(CONTENT_LENGTH_UNKNOWN);
   srv.send(200, "application/json", "");
   srv.sendContent(head);
@@ -299,6 +343,12 @@ void handleTime() {
   if (t > 1700000000LL && tz >= -720 && tz <= 840) {
     timeval tv = {(time_t)t, 0};
     settimeofday(&tv, nullptr);
+    if (tz != tzMin) {  // also in NVS: a software reset (crash, update) can keep the clock but clears RTC memory
+      Preferences p;
+      p.begin("cam");
+      p.putInt("tz", tz);
+      p.end();
+    }
     tzMin = tz;
   }
   srv.send(204);
@@ -311,6 +361,43 @@ void handleShoot() {
   if (path.isEmpty()) { srv.send(500, "text/plain", "photo failed"); return; }
   ledFlash(100);
   srv.send(200, "application/json", "{\"n\":\"" + path.substring(1) + "\"}");
+}
+
+// firmware update from the gallery: the .bin goes into the other app slot, which boots only if it arrived whole
+void updateChunk() {
+  HTTPUpload &u = srv.upload();
+  lastReq = millis();  // a 1.3 MB upload takes a while
+  if (u.status == UPLOAD_FILE_START) {
+    Serial.printf("update: %s\n", u.filename.c_str());
+    if (!Update.begin(UPDATE_SIZE_UNKNOWN)) Update.printError(Serial);
+  } else if (u.status == UPLOAD_FILE_WRITE) {
+    Update.write(u.buf, u.currentSize);
+  } else if (u.status == UPLOAD_FILE_END) {
+    if (Update.end(true)) Serial.printf("update: %u bytes ok\n", (unsigned)u.totalSize);
+    else Update.printError(Serial);
+  } else if (u.status == UPLOAD_FILE_ABORTED) {
+    Update.abort();
+  }
+}
+
+void updateDone() {
+  bool ok = Update.isFinished() && !Update.hasError();
+  srv.send(ok ? 200 : 500, "text/plain", ok ? "ok" : Update.errorString());
+  if (ok) { delay(500); ESP.restart(); }  // comes back asleep, like any reset
+}
+
+// new hotspot password from the gallery; used from the next hotspot start (switching now would drop the phone)
+void handlePass() {
+  String s = srv.arg("p");
+  bool ok = s.length() >= 8 && s.length() <= 63;  // WPA2 limits
+  for (char c : s) ok = ok && c >= 32 && c < 127;
+  if (!ok) { srv.send(400, "text/plain", "8 to 63 plain characters"); return; }
+  Preferences p;
+  p.begin("cam");
+  p.putString("pass", s);
+  p.end();
+  Serial.println("hotspot password changed");
+  srv.send(204);
 }
 
 void route(const char *path, HTTPMethod m, void (*fn)()) {
@@ -353,7 +440,11 @@ void startHotspot() {
   cameraOff();  // not needed for browsing
   moveToCard();
   while (pressed()) delay(10);  // let go of the long press first
-  if (!WiFi.softAP(AP_SSID, AP_PASS)) { Serial.println("hotspot failed to start"); sleepNow(); return; }
+  Preferences p;
+  p.begin("cam", true);
+  String pass = p.getString("pass", AP_PASS);
+  p.end();
+  if (!WiFi.softAP(AP_SSID, pass.c_str())) { Serial.println("hotspot failed to start"); sleepNow(); return; }
   Serial.printf("wifi mode %d, ssid '%s', channel %d\n", (int)WiFi.getMode(), WiFi.softAPSSID().c_str(), (int)WiFi.channel());
   dns.start(53, "*", WiFi.softAPIP());  // every name -> us, so phones pop the gallery up by themselves
   srv.begin();
@@ -407,11 +498,36 @@ void startUsbDrive() {
 #endif
 
 // the button-press path: photo + sleep, hotspot, or USB drive (then loop() serves it)
+bool pressedWithin(uint32_t ms) {
+  for (uint32_t t = millis(); millis() - t < ms; delay(10))
+    if (pressed()) { delay(30); if (pressed()) return true; }  // debounce
+  return false;
+}
+
+void resetPassword() {
+  Preferences p;
+  p.begin("cam");
+  p.remove("pass");
+  p.end();
+  Serial.println("hotspot password reset to the default");
+  for (int i = 0; i < 5; i++) { ledFlash(60); delay(100); }
+}
+
 void wake() {
   uint32_t t0 = millis();
   bool cam = initCamera();  // ~0.5 s, overlaps with timing the press
   while (pressed() && millis() - t0 < LONG_MS) delay(10);
-  if (pressed()) { startHotspot(); return; }
+  if (pressed()) {  // long press: hotspot once released
+    bool cue = false;
+    while (pressed() && millis() - t0 < STUCK_MS) {
+      if (!cue && millis() - t0 >= RESET_MS) { cue = true; ledFlash(40); }  // "let go now to reset the password"
+      delay(10);
+    }
+    if (pressed()) { sleepNow(); return; }  // 30 s: stuck in a pocket, no hotspot
+    if (cue && pressedWithin(CONFIRM_MS)) resetPassword();
+    startHotspot();
+    return;
+  }
 #ifdef USB_DRIVE
 #ifdef FAKE_BTN
   bool drive = fakeDrive;
@@ -431,6 +547,12 @@ void setup() {
   Serial.begin(115200);
   rtc_gpio_deinit(BTN);  // pin is still RTC-muxed from sleep
   pinMode(BTN, INPUT_PULLUP);  // before sleepNow(), which reads the button
+  if (esp_sleep_get_wakeup_cause() == ESP_SLEEP_WAKEUP_UNDEFINED) {  // power-on/reset: RTC memory is gone, NVS is not
+    Preferences p;
+    p.begin("cam", true);
+    tzMin = p.getInt("tz", 0);
+    p.end();
+  }
 
   // log what the hotspot sees: a phone joining, getting an address, leaving (with the reason code)
   WiFi.onEvent([](WiFiEvent_t e, WiFiEventInfo_t i) {
@@ -446,6 +568,8 @@ void setup() {
   route("/api/del", HTTP_POST, handleDel);
   route("/api/time", HTTP_POST, handleTime);
   route("/api/shoot", HTTP_POST, handleShoot);
+  route("/api/pass", HTTP_POST, handlePass);
+  srv.on("/update", HTTP_POST, updateDone, updateChunk);
   srv.onNotFound([]() {  // phones probe some URL to detect a login page: send them to the gallery
     srv.sendHeader("Location", "http://192.168.4.1/");
     srv.send(302, "text/plain", "");
@@ -458,8 +582,15 @@ void setup() {
   Serial.printf("storage: %s\n", onSD ? "SD card" : "internal flash (no card)");
   store.mkdir(THUMBS);
 
-  if (esp_sleep_get_wakeup_cause() == ESP_SLEEP_WAKEUP_EXT0) wake();
-  else sleepNow();  // power-on/reset: just sleep
+  if (onTrial()) {  // just updated from the gallery: prove the hotspot works before keeping this firmware
+    trial = true;
+    Serial.println("new firmware on trial: open the gallery to keep it");
+    startHotspot();
+    return;
+  }
+  esp_sleep_wakeup_cause_t cause = esp_sleep_get_wakeup_cause();
+  if (cause == ESP_SLEEP_WAKEUP_EXT0) wake();
+  else sleepNow(cause == ESP_SLEEP_WAKEUP_TIMER ? 0 : STUCK_MS);  // timer: stuck-button check, still held = sleep again now
 }
 
 void loop() {
