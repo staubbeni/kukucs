@@ -45,6 +45,7 @@ const char *THUMBS = "/.thumbs";
 // If your pictures come out turned: EXIF_ORIENTATION 3 = half turn, 6 = quarter turn clockwise, 8 = counter-clockwise;
 // SENSOR_ROTATE_180 does a half turn in the sensor itself (free, no tag).
 const bool SENSOR_ROTATE_180 = false;
+const bool SENSOR_MIRROR = true;  // the sensor's raw picture is mirrored (text reads backwards)
 const uint8_t EXIF_ORIENTATION = 1;
 RTC_DATA_ATTR int32_t tzMin = 0;    // phone's UTC offset; survives deep sleep, like the clock itself
 
@@ -125,10 +126,10 @@ bool initCamera() {
   c.grab_mode = CAMERA_GRAB_LATEST;
   esp_err_t err = esp_camera_init(&c);  // also wakes the sensor from standby (it resets it)
   if (err != ESP_OK) Serial.printf("camera init failed 0x%x\n", err);
-  else if (SENSOR_ROTATE_180) {  // flip + mirror = a half turn; init resets the sensor, so apply it on every start
+  else {  // a half turn is flip + mirror; init resets the sensor, so apply it on every start
     sensor_t *s = esp_camera_sensor_get();
-    s->set_vflip(s, 1);
-    s->set_hmirror(s, 1);
+    s->set_vflip(s, SENSOR_ROTATE_180);
+    s->set_hmirror(s, SENSOR_ROTATE_180 != SENSOR_MIRROR);
   }
   return err == ESP_OK;
 }

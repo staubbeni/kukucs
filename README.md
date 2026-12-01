@@ -41,6 +41,8 @@ It sleeps all the time, wakes for one click, and serves its photos from its own 
 - Without a set clock (after the battery ran flat) photos are named `kukucs_00042.jpg`. The clock drifts a few
   minutes a day in deep sleep and is corrected on every gallery visit.
 
+The sensor also mirrors every photo horizontally (`SENSOR_MIRROR`), because its raw picture shows text backwards.
+
 ## Storage
 - **microSD card in** (FAT32 only, exFAT is not supported; cards up to 32 GB come as FAT32): 1600×1200 photos.
 - **No card**: photos go to internal flash at 800×600 (about 30 fit). The gallery shows an orange
@@ -75,11 +77,24 @@ Zip writer self-test (host): see the top of `test/zip_selftest.cpp`.
 SSID, password, resolution, timings are `#define`s at the top of `src/main.cpp`; the gallery page is `src/page.h`.
 
 ## Case
-Current: `case/v5/` (CadQuery), 70.5 × 27.7 × 19.7 mm. The board is turned so the sensor's wide side runs left-right and
+**Newest, not printed yet: `case/v7/`** (73.2 × 31.8 × 20.1 mm). For the AKYGA LP852040 / HESTORE AKY0661 protected LiPo
+pouch (datasheet max 42.5 × 21 × 9 mm with its protection board, wires from one short end). The pouch stands on its long
+edge against the front wall, wire end towards the board. Thin stops behind its left, bottom and top edges leave 0.5 mm
+behind it (no squeeze, room to swell); a ~1 mm double-sided foam tape between its big face and the front wall takes up
+the rest (the datasheet asks for the cell to be fixed and not to move). The case is taller than v5 so the button
+drawer clears the cell. Square 7 × 7 mm shutter cap. The drawer ledges stop 3.5 mm before its open back end (the switch wires drop out
+there), and a 0.6 mm stop bump on each rail behind the seated button PCB keeps it from sliding out (push it past them).
+Larger lid engraving (11 mm). The antenna coax leaves the plug
+to the right, runs down the 3 mm gap right of the board and back left across the board's back at mid height
+(z 9.3–12.3, shared with the battery wires) to the strip on the lid; the lid ribs sit above that corridor.
+The case itself holds the board: an open-top camera cradle, two front posts near the top, side stops, and two hold-down
+tabs on the lid. The antenna strip goes **on the lid**. Same assembly order as v5 below, except the wire routes above.
+`drawing.png` and `antenna_route.png` exist only for v5. All fits are checked in the CAD model only.
+
+Printed: `case/v5/` (CadQuery), 70.9 × 28.1 × 20.1 mm, sized for a 0.6 mm nozzle. The board is turned so the sensor's wide side runs left-right and
 the pictures come out **landscape**. Seen from the front: the board is on the right with the lens in the lower right, the
 battery lies along the bottom on the left with the shutter button on top of it, and the **USB-C port and the microSD slot
-are in the bottom wall**. Older versions are kept for reference: `v4/` (portrait photos, USB-C in the side wall), `v3/`,
-`v2/`, `v1/`. Print v5.
+are in the bottom wall**. `v3/` is kept for reference (portrait photos); v1, v2, v4 and v6 were removed from the repo (still in the git history).
 
 v5 files: `body.stl`, `lid.stl`, `cap.stl` (print orientation), `case_assembled.step`, `drawing.png` (dimensions),
 `antenna_route.png` (where the antenna strip and its cable go).
@@ -89,7 +104,7 @@ against each other, plus the paths for putting the board and the button board in
 Change a number at the top of `case/v5/model.py`, then (needs `pip install cadquery`):
 `python model.py` and `python check_fit.py "Seeed Studio XIAO-ESP32-S3-Sense.step"`.
 
-Print: PLA, 0.2 mm layers, 3 walls, 15 % infill, no supports. Body front-face down, lid plate down, cap flange down.
+Print (0.6 mm nozzle): PLA, 0.2 mm layers, 3 walls (the 1.8 mm shell is exactly 3 lines), 15 % infill, no supports. Body front-face down, lid plate down, cap flange down.
 
 Nothing is glued, so every part can move to a new case version:
 1. Cap (rounded rectangle, so it can't turn) into the top hole from inside; its flange keeps it in.
@@ -120,7 +135,7 @@ Wiring routes (checked in `check_fit.py`): the 2.5 mm gap between the XIAO's bac
 
 BOOT: paperclip through the small hole left of the lens. RESET (hole right of the lens) only works with the SD card out.
 Keychain: split ring or cord through the Ø2.5 tunnel in the top-left corner.
-The microSD card sticks out 1.2 mm below the case; add small feet if it should stand on a table.
+The microSD card sticks out 1.0 mm below the case; add small feet if it should stand on a table.
 
 **Photo orientation:** held like it sits in this case (USB-C down, lens away from you) the pictures come out upright and
 landscape with no setting at all (`EXIF_ORIENTATION 1`, `SENSOR_ROTATE_180 false`, the firmware's default).
@@ -132,11 +147,12 @@ landscape with no setting at all (`EXIF_ORIENTATION 1`, `SENSOR_ROTATE_180 false
 | `src/page.h` | the gallery page (HTML/CSS/JS in one string) |
 | `src/zipstream.h` | streaming zip writer used for downloads |
 | `test/zip_selftest.cpp` | host test for the zip writer |
-| `case/v5/` | current case: `model.py` (CadQuery), STLs, STEP, dimensioned drawing, `check_fit.py` |
-| `case/v1`–`v4` | earlier case versions, kept for reference |
+| `case/v7/` | newest case (not printed yet): `model.py` (CadQuery), STLs, STEP, previews, `check_fit.py` |
+| `case/v3`, `case/v5` | earlier case versions, kept for reference |
 
 ## Not tested yet
-- The case: v5 hasn't been printed; snap fit, button travel, keychain strength, the plug clearance and the friction lock of
+- The case: the first v5 print (1.6 mm walls) showed the drawer rails through the top wall with a 0.6 nozzle; walls are
+  now 1.8 mm, the rails start at the front wall and the pin holes are 2 mm. Not reprinted yet: snap fit, button travel, keychain strength, the plug clearance and the friction lock of
   the button PCB need a test print. The antenna sits right behind the metal battery, so expect less Wi-Fi range than in the open.
 - How much the camera standby lowers the deep-sleep current (measure it with a multimeter in series with the battery).
 - USB drive mode reads the card fine, but after leaving it the laptop resets the camera's USB link for up to a minute

@@ -16,7 +16,8 @@ import cadquery as cq
 # ============================================================
 # PARAMETERS (mm)
 # ============================================================
-wall = 1.6       # shell; 4 perimeters with a 0.4 nozzle
+nozzle = 0.6     # line width the walls are sized for: walls are whole multiples of it (no gap fill)
+wall = 1.8       # shell; 3 perimeters with a 0.6 nozzle (1.6 left a gap fill that showed the rails through)
 tol = 0.3        # clearance per side for parts that drop in
 corner_r = 3.0   # outer corner radius around the front-back axis
 
@@ -46,8 +47,8 @@ board_w = mz_max - mz_min     # 17.8
 # --- openings
 lens_d = 5.0          # smaller than the ~6 mm barrel: the barrel rests on the wall
 usb_hole = (9.6, 3.9)  # rounded slot around the 8.94 x 3.21 metal mouth (+0.33 per side)
-pin_d = 1.6           # paperclip / SIM-tool hole for BOOT and RESET
-pin_tube_od = 3.0     # guide tube behind the BOOT hole (RESET has none: the camera holder is in the way)
+pin_d = 2.0           # paperclip / SIM-tool hole for BOOT and RESET (a 0.6 nozzle prints small holes undersize)
+pin_tube_od = 4.4     # guide tube (wall = 2 lines) behind the BOOT hole (RESET has none: the camera holder is in the way)
 pin_tube_len = 5.0    # stops before the microSD card (card starts 5.46 behind the front)
 
 # --- battery: cylinder lying along the bottom of the left half
@@ -136,6 +137,8 @@ ant_z0 = tol + lip_wall + ant_margin             # bottom edge of the antenna st
 crush = tol                                      # ribs on the drawer rails reach this far toward the button PCB
 
 assert sd_y0 > pin_tube_len, "pin guide tubes would hit the microSD card"
+for t in (rail_t, div_t, lip_wall, (pin_tube_od - pin_d) / 2):
+    assert t >= 2 * nozzle - 1e-9, "a wall is thinner than two lines of the nozzle"
 assert dr_y0 - rail_t > 0, "button drawer does not fit front-to-back"
 assert dr_x - p0 - rail_t > kc_block[0], "button drawer runs into the keychain block"
 assert dr_x + p0 + rail_t < lw, "button drawer runs into the divider"
@@ -169,14 +172,15 @@ body = body.union(box(lw, 0, 0, lw + div_t, div_y, ih))
 for px in (Xb + 0.5, Xb + board_w - 3.5):
     body = body.union(box(px, 12.9, -0.1, px + 3.0, 13.9, pad_h - 0.02))   # 0.02 under the PCB edge: coplanar faces confuse the fit check
 
-# shutter button drawer: two rails with ledges + a front stop, open at the back
+# shutter button drawer: two rails with ledges + a front stop, open at the back; all start at the front wall,
+# otherwise their front ends hang in mid-air when the body prints front-face down
 for sx in (-1, 1):
     wall_x = dr_x + sx * p0
-    body = body.union(box(min(wall_x, wall_x + sx * rail_t), dr_y0 - rail_t, pcb_z0 - rail_t,
+    body = body.union(box(min(wall_x, wall_x + sx * rail_t), 0, pcb_z0 - rail_t,
                           max(wall_x, wall_x + sx * rail_t), dr_y1, ih))
-    body = body.union(box(min(wall_x, wall_x - sx * ledge), dr_y0 - rail_t, pcb_z0 - rail_t,
+    body = body.union(box(min(wall_x, wall_x - sx * ledge), 0, pcb_z0 - rail_t,
                           max(wall_x, wall_x - sx * ledge), dr_y1, pcb_z0))
-body = body.union(box(dr_x - p0, dr_y0 - rail_t, pcb_z0 - rail_t, dr_x + p0, dr_y0, ih))
+body = body.union(box(dr_x - p0, 0, pcb_z0 - rail_t, dr_x + p0, dr_y0, ih))
 # crush ribs on the rails' inner faces hold the button PCB by friction (the lid has no tab here: that face is for the antenna)
 for sx in (-1, 1):
     wall_x = dr_x + sx * p0

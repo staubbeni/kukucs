@@ -23,7 +23,7 @@ def cross(P, a, b):
 # --- front view (seen from the lens side): origin bottom-left outer corner
 FX, FY = 90, 110 + k * H
 F = lambda a, b: (FX + k * a, FY - k * b)
-out.append(f'<g class="part" transform="translate({FX},{FY}) scale({k}) translate(1.6,-1.6)">{paths("front")}</g>')
+out.append(f'<g class="part" transform="translate({FX},{FY}) scale({k}) translate({v["LID"]},-{v["LID"]})">{paths("front")}</g>')
 text(FX + k * W / 2, FY - k * H - 60, 'FRONT (seen from the lens side)', anchor='middle')
 hdim(F, 0, W, 0, 45); vdim(F, 0, H, 0, -45)
 cross(F, v['lens_cx'], v['lens_cz'])
@@ -37,7 +37,7 @@ lx, ly = F(v['lens_cx'], v['lens_cz']); text(lx, ly - 22, f'lens hole Ø{v["lens
 TX, TY = FX, FY + 120 + k * Dp
 T = lambda a, c: (TX + k * a, TY - k * c)
 x0, y0 = T(0, Dp); out.append(f'<rect class="outline" x="{x0:.1f}" y="{y0:.1f}" width="{k*W:.1f}" height="{k*Dp:.1f}"/>')
-out.append(f'<g class="part" transform="translate({TX},{TY}) scale({k}) translate(1.6,-1.6)">{paths("top")}</g>')
+out.append(f'<g class="part" transform="translate({TX},{TY}) scale({k}) translate({v["LID"]},-{v["LID"]})">{paths("top")}</g>')
 text(TX + k * W / 2, TY + 75, 'TOP (shutter button)  ·  front edge at the bottom', anchor='middle')
 hdim(T, 0, W, 0, 45); vdim(T, 0, Dp, 0, -45)
 cross(T, v['btn_cx'], v['btn_cy'])
@@ -48,7 +48,7 @@ bx_, by_ = T(v['btn_cx'], v['btn_cy']); text(bx_, by_ + 30, f'cap hole {v["btn_w
 BX, BY = FX, TY + 210
 B = lambda a, c: (BX + k * a, BY + k * c)
 x0, y0 = B(0, 0); out.append(f'<rect class="outline" x="{x0:.1f}" y="{y0:.1f}" width="{k*W:.1f}" height="{k*Dp:.1f}"/>')
-out.append(f'<g class="part" transform="translate({BX},{BY}) scale({k}) translate({W - 1.6},1.6)">{paths("bottom")}</g>')
+out.append(f'<g class="part" transform="translate({BX},{BY}) scale({k}) translate({W - v["LID"]},{v["LID"]})">{paths("bottom")}</g>')
 text(BX + k * W / 2, BY - 55, 'BOTTOM (seen from below)  ·  front edge at the top, left and right swapped', anchor='middle')
 ux = W - v['usb_cx']                      # USB-C centre, measured from the left edge of this view
 cross(B, ux, v['usb_cy'])
@@ -65,7 +65,7 @@ for i, t in enumerate([
         f'Lens hole Ø{v["lens_d"]:.0f}; BOOT and RESET pin holes Ø{v["pin_d"]:.1f}',
         '(RESET only reachable with the SD card out)',
         f'Keychain: Ø{v["kc_d"]:.1f} tunnel through the top-left corner',
-        'The microSD card sticks out 1.2 mm below the case',
+        'The microSD card sticks out 1.0 mm below the case',
         'Antenna: 40 × 20 mm strip on the inside of the lid, left half (see antenna_route.png)']):
     text(nx, ny + 20 * i, t, anchor='start')
 
